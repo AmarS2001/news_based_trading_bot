@@ -1,0 +1,19 @@
+# SearXNG configuration for t-bot.
+# Merges with SearXNG defaults; only overrides what we need.
+use_default_settings: true
+
+server:
+  secret_key: "a6c0cd10e4900070d52a34ae31bc332dadd00ac9975568f323bf574ad0297742"
+  # Disable rate limiter so the app can query SearXNG programmatically.
+  limiter: false
+  image_proxy: true
+
+search:
+  safe_search: 0
+  # JSON is required for the news service to parse results.
+  formats:
+    - html
+    - json
+
+redis:
+  url: redis://valkey:6379/0

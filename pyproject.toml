@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "t-bot"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "aiosqlite>=0.22.1",
+    "apscheduler>=3.11.2",
+    "discord-py>=2.4.0",
+    "httpx>=0.28.1",
+    "pydantic>=2.5.0",
+    "pydantic-settings>=2.14.1",
+    "python-dotenv>=1.2.2",
+    "typer>=0.26.7",
+]
+
+[project.scripts]
+dev = "index:main"
+
+[tool.hatch.build.targets.wheel]
+force-include = { "src/index.py" = "index.py", "src/services" = "services", "src/common" = "common" }
+
+[dependency-groups]
+dev = [
+    "ruff>=0.15.15",
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py313"
+src = ["src"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = false
+line-ending = "auto"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]

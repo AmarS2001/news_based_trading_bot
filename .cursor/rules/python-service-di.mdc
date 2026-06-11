@@ -1,0 +1,123 @@
+---
+description: Python services with DI and SOLID — composition root in index.py, Pydantic types, per-service modules
+globs: src/**/*.py
+alwaysApply: true
+---
+
+# Python service architecture (dependency injection)
+
+## Composition root
+
+- **`src/index.py` is the only composition root**: create and wire all concrete objects here (clients, repos, services, schedulers). Nothing else may instantiate cross-cutting dependencies.
+- **Services never import `index.py`** and must not construct their own dependencies (no `httpx.Client()` inside a service unless it is purely internal to that service’s implementation detail).
+- **Inject via constructors** (`__init__` or a small `@dataclass` config object). Prefer explicit parameters over globals, module-level singletons, or service locators.
+
+## “A service”, not “the service”
+
+- The codebase hosts **many services**; never hardcode assumptions that only one service exists.
+- Each service is a **self-contained module** under `src/services/<service_name>/` (use `snake_case` folder names).
+- Shared utilities belong in `src/common/` (or similar), not inside a specific service folder.
+- When adding behavior, ask: *does this belong to one service, or to shared infrastructure?*
+
+## Per-service file layout
+
+Each service directory has **required** and **optional** files. Do not add files “for completeness.”
+
+| File | Required? | Responsibility |
+|------|-----------|----------------|
+| `types.py` | **Yes** (when the service has structured inputs/outputs/config) | Pydantic `BaseModel` / `BaseSettings` for data contracts. |
+| `service.py` | **Yes** | Implementation; depends on injected collaborators. |
+| `interfaces.py` | **Only when necessary** — see below | `typing.Protocol` or `abc.ABC` for a behavioral contract. |
+
+Optional when justified: `client.py`, `repository.py`, `errors.py`.
+
+### When to create `interfaces.py`
+
+Create a protocol **only if** at least one applies:
+
+- Another service or module must depend on the **abstraction** (swap implementations via DI).
+- You need a **second implementation** (e.g. fake/stub for tests, alternate provider).
+- The service is a **shared boundary** that must stay stable while implementations change.
+
+**Do not** create `interfaces.py` when:
+
+- There is a single concrete implementation and no cross-module abstraction needed (e.g. app-only logger wired once in `index.py`).
+- The service is only used directly from the composition root.
+
+In those cases, use the concrete class in `index.py` and type hints on the class itself — no separate protocol file.
+
+## Pydantic vs interfaces
+
+- **Pydantic** → structured data: request/response DTOs, config, validated payloads.
+- **Protocol / ABC** → behavior, **only when** abstraction is required (see above).
+- Do **not** use a Pydantic model as a stand-in for a behavioral interface.
+- Keep models immutable where practical (`model_config = ConfigDict(frozen=True)`).
+
+## Implementation rules
+
+- **Program to a protocol only when one exists**; otherwise callers may use the concrete service type.
+- **Do not add a protocol** for a single implementation with no planned substitute — that is unnecessary boilerplate.
+- **No boilerplate**: skip factory classes, generic DI containers, and provider modules unless complexity demands them.
+- **Simple > clever**: plain functions and classes; use `async` only when I/O-bound.
+- **Performance**: inject shared clients (HTTP, DB) once at startup; reuse them across services. Avoid per-request object creation for heavy resources.
+- **Typing**: full type hints on public APIs; `from __future__ import annotations` when helpful.
+
+## SOLID principles (required)
+
+Apply SOLID on every service change. Prefer small, focused modules over “do everything” classes.
+
+| Principle | In this codebase |
+|-----------|------------------|
+| **S** — Single responsibility | One service = one bounded capability. `service.py` orchestrates; parsing, HTTP, and persistence live in dedicated collaborators (same package or `common/`). |
+| **O** — Open/closed | Extend behavior by **new protocol implementations** or new services, not by editing stable code paths. Avoid `if service_type == ...` switches — inject the right implementation. |
+| **L** — Liskov substitution | Any class passed as a protocol must satisfy the full contract (types, errors, async/sync). Tests use fakes that behave like production implementations. |
+| **I** — Interface segregation | **Small protocols** per role (`NewsFetcher`, `MessageSender`), not one “god interface”. Split when callers need only a subset of methods. |
+| **D** — Dependency inversion | Modules that need swappable behavior depend on **protocols**; others may depend on concrete services. Everyone depends on **Pydantic types**, not raw SDK/ORM shapes. Only `index.py` chooses concrete implementations. |
+
+**Quick checks before merging:** Can this class be described in one sentence? Is `interfaces.py` justified, or can it be omitted? Can I add a second implementation without changing existing service code (if abstraction is required)?
+
+## Wiring example (`index.py`)
+
+```python
+# index.py — composition root only
+http = httpx.AsyncClient(timeout=30.0)
+news = NewsService(client=http, settings=NewsSettings())
+telegram = TelegramService(bot_token=settings.telegram_token)
+
+async def main() -> None:
+    await run(news=news, telegram=telegram)
+```
+
+```python
+# services/news/service.py — no object creation of shared deps
+class NewsService:
+    def __init__(self, client: httpx.AsyncClient, settings: NewsSettings) -> None:
+        self._client = client
+        self._settings = settings
+```
+
+## Anti-patterns (do not generate)
+
+- Instantiating services or clients inside other services.
+- God `index.py` with business logic (wiring only).
+- Monolithic `services.py` for all services.
+- Empty abstract base classes with only `@abstractmethod` pass — use `Protocol` instead.
+- `Depends()` / framework DI unless the project already uses FastAPI in that module.
+- Copy-pasting another service’s `types.py` / `interfaces.py` instead of shared types in `common/`.
+- Creating `interfaces.py` for every service by default (only when abstraction is needed).
+- Fat protocols with unrelated methods (violates **I**).
+- Services importing concrete SDK/ORM types in their public method signatures (violates **D** — wrap behind protocols or Pydantic DTOs).
+- Modifying a stable service to support a new variant instead of adding a new implementation (violates **O**).
+
+## Tests
+
+- Unit-test services by injecting **fakes** (via protocol when one exists, or by substituting concrete collaborators).
+- Add a protocol when tests need a stable fake boundary; otherwise test the concrete class directly.
+- Integration tests may build the graph in test fixtures, not by importing production `index.py` unless explicitly an E2E test.
+
+## When implementing a new service
+
+1. Create `src/services/<name>/types.py` and `service.py`.
+2. Add `interfaces.py` **only if** another module must depend on an abstraction (see criteria above).
+3. Register construction and wiring in `src/index.py`.
+4. Export to other modules via **protocol** (if present) or **concrete class** (if single implementation).
