@@ -28,6 +28,77 @@ An MCP (Model Context Protocol) server and agentic research workflow built with 
 
 ---
 
+## Architecture Diagram
+
+```mermaid
+flowchart TB
+    subgraph EXT["External Market & Portfolio Sources"]
+        UPSTOX["Upstox NSE Master (NSE.json.gz)"]
+        YF["Yahoo Finance OHLCV & Quotes (IST)"]
+        RSS["22 Tier 1-4 RSS Feeds & NSE Filings"]
+        GROWW["Groww Reports (Holdings, MF, PnL)"]
+    end
+
+    subgraph MCP["tbot MCPServer (STDIO - 41 Tools, 3 Prompts, 3 Resources)"]
+        SERVER["server.py (JSON-RPC / stderr Logs)"]
+        INST["instruments.py (Nifty 500 Watchlists & ISIN Map)"]
+        OHLCV["yahoo_finance.py (Multi-Interval Bar Fetcher)"]
+        NEWS["rss_feeds.py (ETag Poll & Ticker Filings)"]
+        QUANT["indicators.py (Data Hygiene, Liquidity Gate, Quant & Sizing)"]
+        VERD["verdicts.py (Snapshots & Atomic Verdict Batch)"]
+        SERVER --> INST
+        SERVER --> OHLCV
+        SERVER --> NEWS
+        SERVER --> QUANT
+        SERVER --> VERD
+    end
+
+    subgraph DB["SQLite WAL Store (tbot.db)"]
+        T_INST[("instruments")]
+        T_BARS[("ohlcv_bars")]
+        T_NEWS[("news_items & rss_feeds")]
+        T_SNAP[("indicator_snapshots & verdicts")]
+        T_TUNE[("verdict_evaluations & self_tuning_runs")]
+    end
+
+    subgraph AGENT["Agent Workflows & Self-Tuning Loop"]
+        VERDICT_SKILL["/verdict SOP (verdict/SKILL.md)"]
+        GROWW_SCRIPT["read_groww_reports.py"]
+        EVAL_SKILL["/tbot-self-tune SOP & evaluate_verdicts.py"]
+        MANUAL["learnings.md (Calibrated Rules & Microstructure)"]
+    end
+
+    UPSTOX --> INST --> T_INST
+    YF --> OHLCV --> T_BARS
+    RSS --> NEWS --> T_NEWS
+
+    T_INST --> QUANT
+    T_BARS --> QUANT
+    QUANT --> VERD --> T_SNAP
+
+    GROWW --> GROWW_SCRIPT --> VERDICT_SKILL
+    MANUAL --> VERDICT_SKILL
+    T_TUNE --> VERDICT_SKILL
+    VERDICT_SKILL <-->|"MCP STDIO"| SERVER
+
+    T_SNAP --> EVAL_SKILL
+    T_BARS --> EVAL_SKILL
+    EVAL_SKILL --> T_TUNE
+    EVAL_SKILL -->|"Update Empirical Rules"| MANUAL
+
+    classDef ext fill:#1e293b,stroke:#38bdf8,color:#f8fafc
+    classDef mcp fill:#0f172a,stroke:#22c55e,color:#f8fafc
+    classDef db fill:#172554,stroke:#a855f7,color:#f8fafc
+    classDef agent fill:#31102f,stroke:#f59e0b,color:#f8fafc
+
+    class UPSTOX,YF,RSS,GROWW ext
+    class SERVER,INST,OHLCV,NEWS,QUANT,VERD mcp
+    class T_INST,T_BARS,T_NEWS,T_SNAP,T_TUNE db
+    class VERDICT_SKILL,GROWW_SCRIPT,EVAL_SKILL,MANUAL agent
+```
+
+---
+
 ## Project Structure
 
 ```text
