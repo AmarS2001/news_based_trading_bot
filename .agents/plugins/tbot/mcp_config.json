@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "tbot": {
+      "command": "/root/workspace/tbot/.venv/bin/tbot",
+      "args": [],
+      "env": {
+        "TBOT_DB_PATH": "/root/workspace/tbot/tbot.db",
+        "TBOT_RISK_FREE_RATE": "0.065",
+        "TBOT_ACCOUNT_EQUITY": "1000000",
+        "TBOT_LOG_LEVEL": "INFO"
+      }
+    }
+  }
+}
